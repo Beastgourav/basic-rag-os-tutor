@@ -1,11 +1,13 @@
-from fastapi import FastAPI
+import os
+import shutil
+from fastapi import FastAPI, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from generate import generate_answer
+from ingest import ingest_all
 
 app = FastAPI()
 
-# Allow the frontend HTML file to make requests to this API
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -18,5 +20,15 @@ class ChatRequest(BaseModel):
 
 @app.post("/chat")
 def chat_endpoint(request: ChatRequest):
-    answer = generate_answer(request.question)
-    return {"answer": answer}
+    return generate_answer(request.question)
+
+@app.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+    os.makedirs("data", exist_ok=True)
+    file_path = os.path.join("data", file.filename)
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+    
+    # Re-index local files with the newly uploaded document
+    ingest_all()
+    return {"message": f"Uploaded and indexed {file.filename} successfully!"}

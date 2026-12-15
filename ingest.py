@@ -1,108 +1,81 @@
-
-from pathlib import Path
-from sentence_transformers import SentenceTransformer
+import os
 import chromadb
+import wikipedia
+from pypdf import PdfReader
+from sentence_transformers import SentenceTransformer
 
-# --------------------------------
-# STEP 1: Load document
-# --------------------------------
+model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+client = chromadb.PersistentClient(path="./chroma_db")
 
-BASE_DIR = Path(__file__).parent
-
-file_path = BASE_DIR  / "knowledge.txt"
-
-# Support knowledge.txt directly in project folder too
-if not file_path.exists():
-    file_path = BASE_DIR / "knowledge.txt"
-
-if not file_path.exists():
-    raise FileNotFoundError("knowledge.txt not found!")
-
-text = file_path.read_text(encoding="utf-8")
-
-print("Document loaded successfully!")
-
-
-# --------------------------------
-# STEP 2: Split document into chunks
-# --------------------------------
-
-def create_chunks(text, chunk_size=300, overlap=50):
-
+def chunk_text(text: str, chunk_size: int = 800, overlap: int = 150) -> list[str]:
     chunks = []
     start = 0
-
     while start < len(text):
-
         end = start + chunk_size
-
-        chunk = text[start:end].strip()
-
-        if chunk:
-            chunks.append(chunk)
-
+        chunks.append(text[start:end].strip())
         start += chunk_size - overlap
+    return [c for c in chunks if len(c) > 30]
 
-    return chunks
+def ingest_all(wiki_topics: list[str] = None):
+    try:
+        client.delete_collection(name="general_knowledge")
+    except Exception:
+        pass
+    collection = client.create_collection(name="general_knowledge")
 
+    all_chunks, all_metadatas, all_ids = [], [], []
+    doc_id = 0
 
-chunks = create_chunks(text)
+    # 1. Read all files in data/
+    os.makedirs("data", exist_ok=True)
+    for filename in os.listdir("data"):
+        filepath = os.path.join("data", filename)
+        text = ""
+        if filename.endswith(".pdf"):
+            reader = PdfReader(filepath)
+            for page in reader.pages:
+                text += (page.extract_text() or "") + "\n"
+        elif filename.endswith((".txt", ".md")):
+            with open(filepath, "r", encoding="utf-8") as f:
+                text = f.read()
 
-print("Total chunks:", len(chunks))
+        for chunk in chunk_text(text):
+            all_chunks.append(chunk)
+            all_metadatas.append({"source": filename})
+            all_ids.append(f"id_{doc_id}")
+            doc_id += 1
 
+    # 2. Fetch Wikipedia articles
+    if wiki_topics:
+        for topic in wiki_topics:
+            try:
+                page = wikipedia.page(topic, auto_suggest=False)
+                for chunk in chunk_text(page.content):
+                    all_chunks.append(chunk)
+                    all_metadatas.append({"source": f"Wikipedia: {topic}"})
+                    all_ids.append(f"id_{doc_id}")
+                    doc_id += 1
+                print(f"Loaded Wikipedia: {topic}")
+            except Exception as e:
+                print(f"Skipped {topic}: {e}")
 
-# --------------------------------
-# STEP 3: Load embedding model
-# --------------------------------
+    # 3. Store in batches
+    batch_size = 100
+    for i in range(0, len(all_chunks), batch_size):
+        collection.add(
+            documents=all_chunks[i : i + batch_size],
+            embeddings=model.encode(all_chunks[i : i + batch_size]).tolist(),
+            metadatas=all_metadatas[i : i + batch_size],
+            ids=all_ids[i : i + batch_size],
+        )
+    print(f"Total chunks stored: {len(all_chunks)}")
 
-model = SentenceTransformer(
-    "sentence-transformers/all-MiniLM-L6-v2"
-)
-
-
-# --------------------------------
-# STEP 4: Generate embeddings
-# --------------------------------
-
-embeddings = model.encode(chunks)
-
-print("Embedding shape:", embeddings.shape)
-
-
-# --------------------------------
-# STEP 5: Connect to ChromaDB
-# --------------------------------
-
-client = chromadb.PersistentClient(
-    path=str(BASE_DIR / "chroma_db")
-)
-
-collection = client.get_or_create_collection(
-    name="os_notes",
-    metadata={"hnsw:space": "cosine"}
-)
-
-
-# --------------------------------
-# STEP 6: Store chunks and embeddings
-# --------------------------------
-
-collection.upsert(
-    ids=[f"chunk_{i}" for i in range(len(chunks))],
-
-    documents=chunks,
-
-    embeddings=embeddings.tolist(),
-
-    metadatas=[
-        {
-            "source": file_path.name,
-            "chunk_number": i
-        }
-        for i in range(len(chunks))
+if __name__ == "__main__":
+    default_topics = [
+        "Artificial intelligence",
+        "Python (programming language)",
+        "Solar System",
+        "Indian economy",
+        "Operating system"
     ]
-)
-
-
-print("\nIngestion completed successfully!")
-print("Total stored documents:", collection.count())
+    ingest_all(default_topics)

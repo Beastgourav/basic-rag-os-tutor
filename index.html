@@ -2,29 +2,60 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>OS Tutor RAG Chat</title>
+    <title>Universal Knowledge RAG Chat</title>
     <style>
-        body { font-family: system-ui, sans-serif; max-width: 650px; margin: 40px auto; padding: 20px; background: #f9fafb; }
-        h2 { color: #111827; }
-        #chat-box { background: #fff; border: 1px solid #d1d5db; height: 380px; overflow-y: auto; padding: 16px; margin-bottom: 12px; border-radius: 8px; }
-        .msg { margin-bottom: 14px; line-height: 1.5; white-space: pre-wrap; }
+        body { font-family: system-ui, sans-serif; max-width: 720px; margin: 30px auto; padding: 20px; background: #f3f4f6; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        h2 { margin: 0; color: #111827; }
+        .upload-box { display: flex; gap: 8px; align-items: center; background: #fff; padding: 8px 12px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 13px; }
+        #chat-box { background: #fff; border: 1px solid #d1d5db; height: 420px; overflow-y: auto; padding: 16px; margin-bottom: 12px; border-radius: 8px; }
+        .msg { margin-bottom: 16px; line-height: 1.5; white-space: pre-wrap; }
         .user { color: #1d4ed8; font-weight: 600; }
-        .bot { color: #1f2937; background: #f3f4f6; padding: 10px 12px; border-radius: 6px; }
+        .bot { color: #1f2937; background: #f9fafb; padding: 12px; border-radius: 6px; border: 1px solid #e5e7eb; }
+        .sources { margin-top: 8px; font-size: 12px; color: #4b5563; border-top: 1px solid #e5e7eb; padding-top: 6px; }
+        .badge { background: #e0e7ff; color: #1e40af; padding: 2px 6px; border-radius: 4px; margin-right: 5px; display: inline-block; }
         .input-row { display: flex; gap: 10px; }
-        input { flex: 1; padding: 12px; font-size: 15px; border: 1px solid #d1d5db; border-radius: 6px; }
-        button { padding: 12px 20px; font-size: 15px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; }
+        input[type="text"] { flex: 1; padding: 12px; font-size: 15px; border: 1px solid #d1d5db; border-radius: 6px; }
+        button { padding: 10px 18px; font-size: 14px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; }
         button:hover { background: #1d4ed8; }
     </style>
 </head>
 <body>
-    <h2>Operating System Tutor (RAG)</h2>
+    <div class="header">
+        <h2>Universal RAG Assistant</h2>
+        <div class="upload-box">
+            <input type="file" id="file-input" accept=".pdf,.txt,.md">
+            <button onclick="uploadFile()">Upload</button>
+        </div>
+    </div>
+
     <div id="chat-box"></div>
+
     <div class="input-row">
-        <input type="text" id="question-input" placeholder="Ask about Operating Systems..." onkeypress="if(event.key==='Enter') sendMessage()">
+        <input type="text" id="question-input" placeholder="Ask about your documents or any topic..." onkeypress="if(event.key==='Enter') sendMessage()">
         <button onclick="sendMessage()">Send</button>
     </div>
 
     <script>
+        async function uploadFile() {
+            const fileInput = document.getElementById("file-input");
+            const chatBox = document.getElementById("chat-box");
+            if (!fileInput.files.length) return alert("Select a .pdf, .txt, or .md file first.");
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+
+            chatBox.innerHTML += `<div class="msg bot">Uploading and indexing <b>${fileInput.files[0].name}</b>...</div>`;
+            try {
+                const res = await fetch("http://localhost:8000/upload", { method: "POST", body: formData });
+                const data = await res.json();
+                chatBox.innerHTML += `<div class="msg bot">${data.message}</div>`;
+            } catch (err) {
+                chatBox.innerHTML += `<div class="msg bot">Upload failed. Check server.py.</div>`;
+            }
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
         async function sendMessage() {
             const input = document.getElementById("question-input");
             const chatBox = document.getElementById("chat-box");
@@ -35,7 +66,7 @@
             input.value = "";
 
             const loadingId = "loading-" + Date.now();
-            chatBox.innerHTML += `<div class="msg bot" id="${loadingId}">Thinking...</div>`;
+            chatBox.innerHTML += `<div class="msg bot" id="${loadingId}">Searching & thinking...</div>`;
             chatBox.scrollTop = chatBox.scrollHeight;
 
             try {
@@ -44,16 +75,17 @@
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ question: question })
                 });
+                const data = await response.json();
 
-                if (!response.ok) {
-                    throw new Error(`Server error: ${response.status}`);
+                let sourceHTML = "";
+                if (data.sources && data.sources.length > 0) {
+                    const badges = data.sources.map(s => `<span class="badge">${s}</span>`).join("");
+                    sourceHTML = `<div class="sources">Sources: ${badges}</div>`;
                 }
 
-                const data = await response.json();
-                document.getElementById(loadingId).innerText = data.answer;
+                document.getElementById(loadingId).innerHTML = `<div>${data.answer}</div>${sourceHTML}`;
             } catch (error) {
-                console.error(error);
-                document.getElementById(loadingId).innerText = "Error: Make sure Ollama and server.py are both running.";
+                document.getElementById(loadingId).innerText = "Error: Make sure Ollama and server.py are running.";
             }
             chatBox.scrollTop = chatBox.scrollHeight;
         }
