@@ -35,17 +35,16 @@ def generate_answer(question: str) -> dict:
     if collection.count() > 0:
         results = collection.query(
             query_embeddings=[query_embedding],
-            n_results=4,
+            n_results=5,
             include=["documents", "metadatas", "distances"]
         )
         docs = results["documents"][0]
         metas = results["metadatas"][0]
         dists = results["distances"][0]
 
-        # Keep only reasonably relevant local chunks (lower distance = better match)
         relevant_docs = []
         for doc, meta, dist in zip(docs, metas, dists):
-            if dist < 1.35:
+            if dist < 1.7:  # <-- Increased from 1.35 so PDF matches aren't skipped
                 relevant_docs.append(doc)
                 if meta["source"] not in sources:
                     sources.append(meta["source"])
