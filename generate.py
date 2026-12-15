@@ -6,16 +6,12 @@ from sentence_transformers import SentenceTransformer
 model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 client = chromadb.PersistentClient(path="./chroma_db")
 
-def get_collection():
-    return client.get_or_create_collection(name="general_knowledge")
-
 def fetch_live_wiki(question: str) -> tuple[str, list[str]]:
     try:
         search_results = wikipedia.search(question, results=2)
         if not search_results:
             return "", []
-        snippets = []
-        sources = []
+        snippets, sources = [], []
         for title in search_results:
             summary = wikipedia.summary(title, sentences=5, auto_suggest=False)
             snippets.append(f"[{title}]: {summary}")
@@ -25,17 +21,17 @@ def fetch_live_wiki(question: str) -> tuple[str, list[str]]:
         return "", []
 
 def generate_answer(question: str) -> dict:
-    collection = get_collection()
+    # Always fetch fresh collection handle so newly uploaded PDFs appear immediately
+    collection = client.get_or_create_collection(name="general_knowledge")
     query_embedding = model.encode(question).tolist()
 
     context = ""
     sources = []
 
-    # 1. Search local ChromaDB first
     if collection.count() > 0:
         results = collection.query(
             query_embeddings=[query_embedding],
-            n_results=5,
+            n_results=6,
             include=["documents", "metadatas", "distances"]
         )
         docs = results["documents"][0]
@@ -44,21 +40,20 @@ def generate_answer(question: str) -> dict:
 
         relevant_docs = []
         for doc, meta, dist in zip(docs, metas, dists):
-            if dist < 1.7:  # <-- Increased from 1.35 so PDF matches aren't skipped
+            if dist < 1.8:
                 relevant_docs.append(doc)
                 if meta["source"] not in sources:
                     sources.append(meta["source"])
 
         context = "\n\n".join(relevant_docs)
 
-    # 2. Fallback to Live Wikipedia if local DB lacks good context
+    # Fallback to Live Wikipedia only if nothing matched locally
     if not context:
         context, sources = fetch_live_wiki(question)
 
-    # 3. Generate grounded response
     prompt = f"""
-You are a helpful, knowledgeable AI assistant.
-Answer the question using the provided context. If the context is empty or insufficient, state that clearly.
+You are a helpful AI assistant.
+Answer the user's question using the provided context below. If the context does not contain the answer, say so clearly.
 
 Context:
 {context}
