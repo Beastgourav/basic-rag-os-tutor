@@ -16,6 +16,41 @@ def chunk_text(text: str, chunk_size: int = 800, overlap: int = 150) -> list[str
         start += chunk_size - overlap
     return [c for c in chunks if len(c) > 30]
 
+def extract_text_from_file(filepath: str) -> str:
+    filename = os.path.basename(filepath)
+    text = ""
+    if filename.lower().endswith(".pdf"):
+        reader = PdfReader(filepath)
+        for page in reader.pages:
+            text += (page.extract_text() or "") + "\n"
+    elif filename.lower().endswith((".txt", ".md")):
+        with open(filepath, "r", encoding="utf-8") as f:
+            text = f.read()
+    return text
+
+def ingest_single_file(filepath: str) -> int:
+    collection = client.get_or_create_collection(name="general_knowledge")
+    filename = os.path.basename(filepath)
+    text = extract_text_from_file(filepath)
+
+    chunks = chunk_text(text)
+    if not chunks:
+        return 0
+
+    existing_count = collection.count()
+    ids = [f"id_{existing_count + i}_{filename}" for i in range(len(chunks))]
+    metadatas = [{"source": filename} for _ in chunks]
+
+    batch_size = 100
+    for i in range(0, len(chunks), batch_size):
+        collection.add(
+            documents=chunks[i : i + batch_size],
+            embeddings=model.encode(chunks[i : i + batch_size]).tolist(),
+            metadatas=metadatas[i : i + batch_size],
+            ids=ids[i : i + batch_size],
+        )
+    return len(chunks)
+
 def ingest_all(wiki_topics: list[str] = None):
     try:
         client.delete_collection(name="general_knowledge")
@@ -30,14 +65,7 @@ def ingest_all(wiki_topics: list[str] = None):
     os.makedirs("data", exist_ok=True)
     for filename in os.listdir("data"):
         filepath = os.path.join("data", filename)
-        text = ""
-        if filename.endswith(".pdf"):
-            reader = PdfReader(filepath)
-            for page in reader.pages:
-                text += (page.extract_text() or "") + "\n"
-        elif filename.endswith((".txt", ".md")):
-            with open(filepath, "r", encoding="utf-8") as f:
-                text = f.read()
+        text = extract_text_from_file(filepath)
 
         for chunk in chunk_text(text):
             all_chunks.append(chunk)
