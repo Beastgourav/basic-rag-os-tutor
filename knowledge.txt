@@ -1,0 +1,35 @@
+Operating System
+
+An operating system is system software that
+manages computer hardware and software resources.
+
+Process:
+A process is a program currently in execution.
+Each process has its own memory space and resources.
+
+Thread:
+A thread is the smallest unit of CPU execution.
+Multiple threads can exist inside a single process.
+
+Deadlock:
+Deadlock is a situation where two or more
+processes are waiting indefinitely for resources
+held by each other.
+
+Four conditions of deadlock:
+
+1. Mutual Exclusion:
+A resource can be used by only one process
+at a time.
+
+2. Hold and Wait:
+A process holds one resource while waiting
+for another resource.
+
+3. No Preemption:
+Resources cannot be forcibly taken away
+from a process.
+
+4. Circular Wait:
+Processes form a circular chain where each
+process waits for a resource held by another.

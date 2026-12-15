@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>OS Tutor RAG Chat</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 650px; margin: 40px auto; padding: 20px; background: #f9fafb; }
+        h2 { color: #111827; }
+        #chat-box { background: #fff; border: 1px solid #d1d5db; height: 380px; overflow-y: auto; padding: 16px; margin-bottom: 12px; border-radius: 8px; }
+        .msg { margin-bottom: 14px; line-height: 1.5; white-space: pre-wrap; }
+        .user { color: #1d4ed8; font-weight: 600; }
+        .bot { color: #1f2937; background: #f3f4f6; padding: 10px 12px; border-radius: 6px; }
+        .input-row { display: flex; gap: 10px; }
+        input { flex: 1; padding: 12px; font-size: 15px; border: 1px solid #d1d5db; border-radius: 6px; }
+        button { padding: 12px 20px; font-size: 15px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; }
+        button:hover { background: #1d4ed8; }
+    </style>
+</head>
+<body>
+    <h2>Operating System Tutor (RAG)</h2>
+    <div id="chat-box"></div>
+    <div class="input-row">
+        <input type="text" id="question-input" placeholder="Ask about Operating Systems..." onkeypress="if(event.key==='Enter') sendMessage()">
+        <button onclick="sendMessage()">Send</button>
+    </div>
+
+    <script>
+        async function sendMessage() {
+            const input = document.getElementById("question-input");
+            const chatBox = document.getElementById("chat-box");
+            const question = input.value.trim();
+            if (!question) return;
+
+            chatBox.innerHTML += `<div class="msg user">You: ${question}</div>`;
+            input.value = "";
+
+            const loadingId = "loading-" + Date.now();
+            chatBox.innerHTML += `<div class="msg bot" id="${loadingId}">Thinking...</div>`;
+            chatBox.scrollTop = chatBox.scrollHeight;
+
+            try {
+                const response = await fetch("http://localhost:8000/chat", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ question: question })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Server error: ${response.status}`);
+                }
+
+                const data = await response.json();
+                document.getElementById(loadingId).innerText = data.answer;
+            } catch (error) {
+                console.error(error);
+                document.getElementById(loadingId).innerText = "Error: Make sure Ollama and server.py are both running.";
+            }
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+    </script>
+</body>
+</html>
